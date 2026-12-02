@@ -1,0 +1,83 @@
+PRUEBAS DE SEGURIDAD DE LA BASE DE DATOS CON BURP SUITE — Academia Decam
+Fecha: 2/12/2026, 5:11:37 p. m. | Servidor: http://localhost:3101 | Base: academia_decam_test | Proxy: Burp Suite 127.0.0.1:8080
+
+
+== BURP-01 Inyección SQL en el login
+  [OK]    correo = ' OR '1'='1' --   →  401 Correo o contraseña incorrectos (61 ms)
+  [OK]    correo = ' OR 1=1#  →  401 Correo o contraseña incorrectos (58 ms)
+  [OK]    correo = admin'--   →  401 Correo o contraseña incorrectos (55 ms)
+  [OK]    correo = " OR ""="  →  401 Correo o contraseña incorrectos (55 ms)
+  [OK]    correo = ' UNION SELECT 1,2,3,4,5,6,7,8,9 --   →  401 Correo o contraseña incorrectos (56 ms)
+  [OK]    correo = '; DROP TABLE usuario; --   →  401 Correo o contraseña incorrectos (55 ms)
+  [OK]    correo = prof@acadecam.edu.pe' --   →  401 Correo o contraseña incorrectos (57 ms)
+  [OK]    correo = ' AND SLEEP(3) --   →  401 Correo o contraseña incorrectos (56 ms)
+  [OK]    carmen.vilca con contraseña = ' OR '1'='1' --   →  401 Correo o contraseña incorrectos
+  [OK]    carmen.vilca con contraseña = x' OR 'x'='x  →  401 Correo o contraseña incorrectos
+  [OK]    correo como objeto {"$ne": null}  →  401 Correo o contraseña incorrectos
+  [OK]    correo como arreglo  →  401 Correo o contraseña incorrectos
+  [OK]    JSON mal formado  →  400 El cuerpo de la petición no es un JSON válido
+
+== BURP-02 Inyección SQL en parámetros de la API
+  [OK]    GET /api/calificaciones?id_seccion=1 OR 1=1  →  400, 0 filas (sección 1 = 5, todas = 14)
+  [OK]    GET /api/calificaciones?id_seccion=1' OR '1'='1  →  400, 0 filas (sección 1 = 5, todas = 14)
+  [OK]    GET /api/calificaciones?id_seccion=1; DROP TABLE calificacion  →  400, 0 filas (sección 1 = 5, todas = 14)
+  [OK]    GET /api/calificaciones?id_seccion=1 UNION SELECT contrasena_hash,2,3,4,5,6,7,8,9,10 FROM usuario  →  400, 0 filas (sección 1 = 5, todas = 14)
+  [OK]    GET /api/calificaciones?id_seccion=0 OR 1=1  →  400, 0 filas (sección 1 = 5, todas = 14)
+  [OK]    GET /api/asistencia?fecha=2026-01-01' OR '1'='1  →  400 Debes indicar una fecha válida (AAAA-MM-DD)
+  [OK]    GET /api/asistencia?fecha=2026-01-01'; DELETE FROM asistencia; --   →  400 Debes indicar una fecha válida (AAAA-MM-DD)
+  [OK]    PATCH campo con SQL (nombre de columna)  →  400 Campo inválido
+  [OK]    PATCH valor con SQL  →  400 La nota debe estar entre 0 y 20, con máximo 2 decimales
+  [OK]    PATCH id con SQL  →  400 Calificación inválida
+
+== BURP-03 Inyección SQL guardada (reclamo)
+  [OK]    el reclamo se registra y el texto queda guardado tal cual  →  201 → asunto en la BD: Robert'); DROP TABLE usuario; --
+
+== BURP-04 Acceso a datos ajenos (IDOR) y por rol
+  [OK]    alumno pide /api/mi/calificaciones?id_alumno=2  →  200, recibe solo SUS notas
+  [OK]    alumno pide /api/mi/calificaciones?id_alumno=3  →  200, recibe solo SUS notas
+  [OK]    alumno pide /api/mi/calificaciones?id_alumno=1 OR 1=1  →  200, recibe solo SUS notas
+  [OK]    alumno GET /api/calificaciones?id_seccion=1  →  403
+  [OK]    alumno PATCH /api/calificaciones/1  →  403
+  [OK]    alumno GET /api/registros  →  403
+  [OK]    alumno GET /api/alumnos  →  403
+  [OK]    sin sesión GET /api/calificaciones?id_seccion=1  →  401
+  [OK]    sin sesión GET /api/registros  →  401
+  [OK]    sin sesión GET /api/mi/calificaciones  →  401
+  [OK]    sin sesión GET /api/perfil  →  401
+  [OK]    cookie de sesión inventada  →  401
+
+== BURP-05 Las contraseñas no salen de la base de datos
+  [OK]    docente GET /api/auth/me sin hash ni contraseña  →  200
+  [OK]    docente GET /api/perfil sin hash ni contraseña  →  200
+  [OK]    docente GET /api/alumnos sin hash ni contraseña  →  200
+  [OK]    registrador GET /api/registros sin hash ni contraseña  →  200
+  [OK]    registrador GET /api/matriculas sin hash ni contraseña  →  200
+  [OK]    jefe GET /api/resumen sin hash ni contraseña  →  200
+  [OK]    jefe GET /api/reclamos sin hash ni contraseña  →  200
+  [OK]    alumno GET /api/perfil sin hash ni contraseña  →  200
+  [OK]    la respuesta del login no trae la contraseña  →  200
+
+== BURP-06 Fuerza bruta sobre el login
+  [OK]    6 contraseñas falsas seguidas → la 5.ª bloquea la cuenta  →  401, 401, 401, 401, 423, 423
+  [OK]    con la cuenta bloqueada ni la contraseña correcta entra  →  423 Cuenta bloqueada temporalmente por demasiados intentos. Intenta de nuevo en 10 minutos
+  [OK]    el bloqueo queda registrado en la tabla usuario  →  intentos_fallidos = 0, bloqueado_hasta = 2026-12-02T22:21:37.000Z
+
+== BURP-07 Cookie de sesión y cabeceras
+  [OK]    cookie decam.sid con HttpOnly y SameSite=Lax  →  decam.sid=…; Path=/; Expires=Thu, 03 Dec 2026 06:11:36 GMT; HttpOnly; SameSite=Lax
+  [OK]    tras cerrar sesión la cookie robada ya no sirve  →  logout 200 → reuso 401
+  [OK]    sin X-Powered-By y con CSP, nosniff y X-Frame-Options  →  X-Frame-Options: SAMEORIGIN
+  [OK]    archivo interno /.env no se publica  →  404
+  [OK]    archivo interno /server.js no se publica  →  404
+  [OK]    archivo interno /config/db.js no se publica  →  404
+  [OK]    archivo interno /database/seed.sql no se publica  →  404
+  [OK]    archivo interno /js/../.env no se publica  →  404
+
+== BURP-08 La base de datos sigue intacta
+  [OK]    siguen existiendo las 14 tablas  →  14 tablas
+  [OK]    ninguna nota fue modificada (tabla calificacion idéntica)  →  14 calificaciones
+  [OK]    ningún usuario ni contraseña fue modificado  →  21 usuarios
+  [OK]    las contraseñas siguen guardadas con bcrypt  →  todas empiezan con $2a$/$2b$
+  [OK]    solo cambió lo esperado (el reclamo de BURP-03)  →  reclamo 6→7
+  [OK]    los 14 controles de integridad (verificar-integridad.sql) dan 0  →  todos OK
+
+RESULTADO: 62 de 62 comprobaciones aprobadas — la base de datos resistió todos los ataques.
